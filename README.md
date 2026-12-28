@@ -9,6 +9,12 @@ Scan an object with your phone, turn it into a Gaussian splat, clean it up, bake
 
 Chrome on Android, or Safari on iOS 26 or later, gives you WebGPU for on-phone training. Without WebGPU it still works, on the processor and more slowly.
 
+### Or install the Android app
+
+The APK holds the whole app, so it needs no website and works offline. It needs Android 10 or later; on-phone training on the graphics chip needs Android 12 or later with an up-to-date Android System WebView. Exports are saved to **Downloads/Splatlab**. Keep the app in front while it trains, because Android pauses apps in the background.
+
+Build it yourself with `npm install && npm run build && cd android && ./gradlew assembleDebug` (needs the Android SDK and Java 17 or later). Set `SPLATLAB_KEYSTORE` and `SPLATLAB_KEYSTORE_PASSWORD` to sign every build with the same key; Android refuses to update an app signed with a different one, and uninstalling deletes the projects stored in it. Set a higher `SPLATLAB_VERSION_CODE` for each update.
+
 ## The six steps
 
 1. **Scan.** Fill the circle with the object and walk around it slowly, then go round again from higher up. Photos are taken for you when the phone is steady and has moved enough. You can also import photos, a video, or a `.ply`, `.splat`, `.glb`, `.obj` or project zip.

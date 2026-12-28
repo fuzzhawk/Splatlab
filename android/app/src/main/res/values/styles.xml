@@ -1,0 +1,8 @@
+<resources>
+    <color name="bg">#F3F2ED</color>
+    <color name="card">#7D7E7A</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">#2340C8</item>
+    </style>
+</resources>

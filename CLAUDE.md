@@ -9,6 +9,7 @@ Phone-first web app: photos → Gaussian splat → clean-up → textured mesh �
 | `src/rig` | humanoid, puppet and mechanical auto-rig, weights, skeleton editing, BVH retargeting |
 | `src/export` | GLB, FBX, OBJ writers |
 | `src/app` | the app. `main.js` has the stages, `stage-rig.js` the rig tools, `worker.js` the heavy jobs |
+| `android` | WebView app that bundles `dist/`; `src/app/android.js` is the web side of its bridge. `test/android/emulator.mjs` drives it on an emulator |
 | `tools`, `cloud` | CLI, GitHub Actions job runner, COLMAP and Blender scripts |
 
 Checks: `npm test` (seconds), `npm run build && npm run test:app` (drives the app in Chromium), `npm run test:gpu` (shader gradients), `node test/blender/make.mjs work/b && python test/blender/check.py work/b` (needs `pip install bpy`).
