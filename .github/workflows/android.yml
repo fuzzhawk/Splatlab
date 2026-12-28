@@ -30,7 +30,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
-          script: adb install -r android/app/build/outputs/apk/debug/app-debug.apk && node test/android/emulator.mjs work/android
+          script: adb install -r android/app/build/outputs/apk/debug/app-debug.apk && sh test/android/repeat.sh ${{ github.event_name == 'pull_request' && 10 || 2 }}
       - name: Small screenshots in the log
         if: always()
         run: for f in work/android/*.png; do echo "IMG $(basename $f) $(python3 -c 'import sys,io,base64;from PIL import Image;i=Image.open(sys.argv[1]).convert("RGB");i.thumbnail((360,800));b=io.BytesIO();i.save(b,"JPEG",quality=60);print(base64.b64encode(b.getvalue()).decode())' $f)"; done
