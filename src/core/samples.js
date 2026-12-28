@@ -1,5 +1,5 @@
-// Analytic shapes turned into splats / meshes for tests.
-import { allocSplats, logit } from '../src/core/splat.js'; import { qbetween, rng } from '../src/core/math.js'; import { makeGrid, surfaceNets, gradient } from '../src/core/tsdf.js';
+// Analytic shapes turned into splats and meshes: the in-app sample objects and the test fixtures.
+import { allocSplats, logit } from './splat.js'; import { qbetween, rng } from './math.js'; import { makeGrid, surfaceNets, gradient } from './tsdf.js';
 export const cap = (a, b, r0, r1 = r0) => (p) => { const ab = b.map((v, i) => v - a[i]), ap = p.map((v, i) => v - a[i]), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1))); return Math.hypot(...ap.map((v, i) => v - ab[i] * t)) - (r0 + (r1 - r0) * t); };
 export const box = (c, h) => (p) => { const q = p.map((v, i) => Math.abs(v - c[i]) - h[i]); return Math.hypot(...q.map((v) => Math.max(v, 0))) + Math.min(0, Math.max(...q)); };
 export const union = (...f) => (p) => Math.min(...f.map((g) => g(p)));

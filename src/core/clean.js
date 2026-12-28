@@ -1,6 +1,6 @@
 // Automatic splat clean-up. Every function returns a Uint8Array mask (1 = remove) so the UI can preview before deleting.
-import { sigmoid, meanNeighbourDistance } from './splat.js';
-import { rng, sub, cross, norm, dot, len, pca } from './math.js';
+import { sigmoid, meanNeighbourDistance, transformSplats, transformCamera } from './splat.js';
+import { rng, sub, cross, norm, dot, len, pca, q2m, qbetween } from './math.js';
 
 const P = (s, i) => [s.pos[3 * i], s.pos[3 * i + 1], s.pos[3 * i + 2]];
 export const alive = (s, dead) => { const o = []; for (let i = 0; i < s.n; i++) if (!dead || !dead[i]) o.push(i); return o; };
@@ -61,3 +61,11 @@ export function autoIsolate(s, dead = null, { radius = null, strength = 0.5 } = 
   or(keepSubject(s, m, { radius: R * 0.7 })); or(findFloaters(s, m, strength));
   return { mask: m, ground: g };
 }
+
+/** Rotate a solved scene (splats, cameras, points; optional scale-free move t). Returns new objects. */
+export function moveScene(splats, rec, X) {
+  const s = { ...splats, pos: splats.pos.slice(), scale: splats.scale.slice(), quat: splats.quat.slice() }; transformSplats(s, X); const mp = (p) => [0, 1, 2].map((i) => X.R[i * 3] * p[0] + X.R[i * 3 + 1] * p[1] + X.R[i * 3 + 2] * p[2] + X.t[i]);
+  return { splats: s, rec: rec && { ...rec, cams: rec.cams.map((c) => c && transformCamera(c, X)), points: rec.points?.map((q) => ({ ...q, p: mp(q.p) })) } };
+}
+/** Turn the scene so the surface under the object is level and sits at height 0. Returns null if there is no clear surface. */
+export function levelScene(splats, rec) { const g = findGround(splats, null, { radius: 2.4, maxTilt: 0.8 }); return g && { ...moveScene(splats, rec, { R: q2m(qbetween(g.n, [0, 1, 0])), t: [0, -g.d, 0] }), tilt: Math.acos(Math.min(1, g.n[1])) * 180 / Math.PI }; }

@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { splatsOf, union, cap } from './shapes.js'; import { buildMesh } from '../src/core/mesh.js'; import { readPly, writePly, readSplat, writeSplat } from '../src/core/splat.js'; import { autoIsolate } from '../src/core/clean.js'; import { encodePng } from '../src/core/png.js';
+import { splatsOf, union, cap } from '../src/core/samples.js'; import { buildMesh } from '../src/core/mesh.js'; import { readPly, writePly, readSplat, writeSplat } from '../src/core/splat.js'; import { autoIsolate } from '../src/core/clean.js'; import { encodePng } from '../src/core/png.js';
 const f = union(cap([0, 0, 0], [0, 0.0001, 0], 0.5), cap([0.4, 0.2, 0], [0.8, 0.4, 0], 0.15)), lo = [-0.6, -0.6, -0.6], hi = [1.05, 0.65, 0.6];
 test('splats -> watertight textured mesh close to the true surface', async () => {
   const s = splatsOf(f, lo, hi, 12000), { mesh, maps, stats } = await buildMesh(s, null, [], { res: 72, faces: 4000, texSize: 512 });

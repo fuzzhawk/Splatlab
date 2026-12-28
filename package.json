@@ -13,6 +13,7 @@
     "splatlab": "node tools/splatlab.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
     "fflate": "^0.8.4",
     "jpeg-js": "^0.4.4",
     "meshoptimizer": "^1.3.0",
