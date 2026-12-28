@@ -1,0 +1,18 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { splatsOf, union, cap } from './shapes.js'; import { buildMesh } from '../src/core/mesh.js'; import { readPly, writePly, readSplat, writeSplat } from '../src/core/splat.js'; import { autoIsolate } from '../src/core/clean.js'; import { encodePng } from '../src/core/png.js';
+const f = union(cap([0, 0, 0], [0, 0.0001, 0], 0.5), cap([0.4, 0.2, 0], [0.8, 0.4, 0], 0.15)), lo = [-0.6, -0.6, -0.6], hi = [1.05, 0.65, 0.6];
+test('splats -> watertight textured mesh close to the true surface', async () => {
+  const s = splatsOf(f, lo, hi, 12000), { mesh, maps, stats } = await buildMesh(s, null, [], { res: 72, faces: 4000, texSize: 512 });
+  assert.ok(stats.tris <= 4100 && stats.tris > 1500, `${stats.tris}`);
+  const d = []; for (let i = 0; i < mesh.pos.length; i += 3) d.push(Math.abs(f([...mesh.pos.subarray(i, i + 3)]))); d.sort((a, b) => a - b); assert.ok(d[d.length >> 1] < 0.012 && d[Math.floor(d.length * 0.98)] < 0.04, `median ${d[d.length >> 1]} p98 ${d[Math.floor(d.length * 0.98)]}`);
+  const E = new Map(); let vol = 0; for (let t = 0; t < mesh.idx.length; t += 3) { const v = [0, 1, 2].map((k) => mesh.src[mesh.idx[t + k]]); for (let k = 0; k < 3; k++) { const a = v[k], b = v[(k + 1) % 3]; const key = Math.min(a, b) + '_' + Math.max(a, b); E.set(key, (E.get(key) || 0) + 1); } const p = [0, 1, 2].map((k) => mesh.pos.subarray(3 * mesh.idx[t + k], 3 * mesh.idx[t + k] + 3)); vol += (p[0][0] * (p[1][1] * p[2][2] - p[1][2] * p[2][1]) - p[0][1] * (p[1][0] * p[2][2] - p[1][2] * p[2][0]) + p[0][2] * (p[1][0] * p[2][1] - p[1][1] * p[2][0])) / 6; }
+  assert.ok([...E.values()].filter((c) => c % 2).length === 0, 'open edges'); assert.ok(vol > 0.5 && vol < 0.62, `outward winding, volume ${vol}`);
+  let e = 0, n = 0; for (let i = 0; i < mesh.pos.length / 3; i += 5) { const x = Math.min(511, Math.floor(mesh.uv[2 * i] * 512)), y = Math.min(511, Math.floor(mesh.uv[2 * i + 1] * 512)); for (let a = 0; a < 3; a++) { e += Math.abs(maps.color[(y * 512 + x) * 4 + a] / 255 - (0.5 + 0.4 * Math.sin(9 * mesh.pos[3 * i + a]))); n++; } } assert.ok(e / n < 0.06, `colour error ${e / n}`);
+  let up = 0, c = 0; for (let q = 0; q < 512 * 512; q++) { up += maps.normal[4 * q + 2]; c++; } assert.ok(up / c > 235); assert.equal(encodePng(maps.color, 512, 512)[1], 80);
+});
+test('ply and .splat round trip', () => { const s = splatsOf(f, lo, hi, 200, undefined, 24), a = readPly(writePly(s)), b = readSplat(writeSplat(s)); for (let i = 0; i < 600; i++) { assert.ok(Math.abs(a.color[i] - s.color[i]) < 1e-5); assert.ok(Math.abs(a.scale[i] - s.scale[i]) < 1e-5); assert.ok(Math.abs(b.pos[i] - s.pos[i]) < 1e-6); } });
+test('auto isolate removes table and clutter but keeps the subject', () => {
+  const obj = splatsOf(union(cap([0, 0.0, 0], [0, 0.4, 0], 0.25)), [-0.3, -0.3, -0.3], [0.3, 0.7, 0.3], 5000), n = 9000, s = { n, pos: new Float32Array(n * 3), scale: new Float32Array(n * 3).fill(-3.6), quat: new Float32Array(n * 4), opacity: new Float32Array(n).fill(2), color: new Float32Array(n * 3) };
+  s.pos.set(obj.pos); s.scale.set(obj.scale); s.quat.set(obj.quat); for (let i = 5000; i < n; i++) { s.quat[4 * i + 3] = 1; const far = i > 8600; s.pos.set([(Math.sin(i * 12.9898) * 43758.5 % 1) * (far ? 5 : 1.5), far ? (i % 7) : -0.25, (Math.sin(i * 78.233) * 12543.1 % 1) * (far ? 5 : 1.5)], 3 * i); }
+  const { mask, ground } = autoIsolate(s); let lost = 0, left = 0; for (let i = 0; i < 5000; i++) lost += mask[i]; for (let i = 5000; i < n; i++) left += 1 - mask[i]; assert.ok(Math.abs(ground.d + 0.25) < 0.03); assert.ok(lost < 500, `lost ${lost}`); assert.ok(left < 80, `left ${left}`);
+});
