@@ -1,0 +1,4 @@
+import { defineConfig } from 'vite'; import fs from 'node:fs';
+// Lists every built file for the service worker, so the app works with no signal once it has been opened.
+const offline = { name: 'splatlab-offline', closeBundle() { const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`])), f = walk('dist').map((p) => `./${p.slice(5)}`).filter((p) => !/sw\.js$|\.map$/.test(p)), v = String(fs.statSync('dist/index.html').mtimeMs | 0); fs.writeFileSync('dist/sw.js', fs.readFileSync('src/app/sw.js', 'utf8').replace('__FILES__', JSON.stringify(['./', ...f])).replace('__VERSION__', v)); } };
+export default defineConfig({ base: './', plugins: [offline], worker: { format: 'es' }, build: { target: 'es2022', chunkSizeWarningLimit: 1500 }, optimizeDeps: { exclude: ['xatlas-wasm'] } });

@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' version '8.13.2' }
+// Test builds are signed with the key in SPLATLAB_KEYSTORE when it is set, so a new build installs over the old one and keeps your projects.
+def ks = System.getenv('SPLATLAB_KEYSTORE')
+android {
+    namespace 'io.github.fuzzhawk.splatlab'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.fuzzhawk.splatlab'
+        minSdk 29
+        targetSdk 36
+        versionCode((System.getenv('SPLATLAB_VERSION_CODE') ?: '1') as int)
+        versionName '0.1'
+    }
+    if (ks) signingConfigs { test { storeFile file(ks); storePassword System.getenv('SPLATLAB_KEYSTORE_PASSWORD'); keyAlias 'splatlab'; keyPassword System.getenv('SPLATLAB_KEYSTORE_PASSWORD') } }
+    buildTypes { debug { if (ks) signingConfig signingConfigs.test } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    androidResources { noCompress += ['wasm', 'woff2'] }
+    sourceSets.main.assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile]
+}
+// The web app from `npm run build`. The service worker is left out: everything is already on the phone.
+def web = tasks.register('copyWeb', Copy) { from('../../dist') { exclude 'sw.js' }; into layout.buildDirectory.dir('web/www'); doFirst { if (!file('../../dist/index.html').exists()) throw new GradleException('Run "npm run build" in the project folder first.') } }
+tasks.named('preBuild') { dependsOn web }

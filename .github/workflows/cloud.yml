@@ -1,0 +1,34 @@
+name: Cloud job
+run-name: Cloud job ${{ inputs.job }}
+# Started by the app. The project is read from the splatlab-cloud branch and the result is written back there.
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: 'Job id on the splatlab-cloud branch', required: true, type: string }
+permissions: { contents: write }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: { JOB: '${{ inputs.job }}', SPLATLAB_PYTHON: python }
+    steps:
+      - name: Check the job id
+        run: '[[ "$JOB" =~ ^(splat|mesh|blend)-[0-9]{8}-[0-9]{6}$ ]]'
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { ref: splatlab-cloud, path: .cloud, filter: 'blob:none', sparse-checkout: 'jobs/${{ inputs.job }}', sparse-checkout-cone-mode: true }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - run: npm ci
+      - name: Install COLMAP
+        if: startsWith(inputs.job, 'splat-')
+        run: pip install pycolmap==4.2.1 numpy
+      - name: Install Blender
+        if: startsWith(inputs.job, 'blend-')
+        run: pip install bpy==5.3.1 && sudo apt-get update -q && sudo apt-get install -yq libxkbcommon0 libsm6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1
+      - run: node tools/cloud-job.mjs .cloud "$JOB"
+      - name: Tell the phone if something broke
+        if: failure() || cancelled()
+        run: node tools/cloud-job.mjs .cloud "$JOB" --failed
