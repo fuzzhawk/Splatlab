@@ -1,0 +1,37 @@
+name: Tests
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:app
+      - run: npm run test:gpu
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots, path: work/e2e/*.png }
+  blender:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - run: npm ci && pip install bpy==5.3.1 numpy && sudo apt-get update -q && sudo apt-get install -yq libxkbcommon0 libsm6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1
+      - run: node test/blender/make.mjs work/blender && python test/blender/check.py work/blender
