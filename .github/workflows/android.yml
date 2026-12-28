@@ -14,7 +14,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      - run: npm ci && npm install --no-save playwright@1.66.1
+      - run: npm ci && npm install --no-save playwright@1.66.1 && pip install --break-system-packages pillow
       - run: npm run build
       - run: ./gradlew --no-daemon assembleDebug
         working-directory: android
@@ -31,6 +31,9 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           script: adb install -r android/app/build/outputs/apk/debug/app-debug.apk && node test/android/emulator.mjs work/android
+      - name: Small screenshots in the log
+        if: always()
+        run: for f in work/android/*.png; do echo "IMG $(basename $f) $(python3 -c 'import sys,io,base64;from PIL import Image;i=Image.open(sys.argv[1]).convert("RGB");i.thumbnail((360,800));b=io.BytesIO();i.save(b,"JPEG",quality=60);print(base64.b64encode(b.getvalue()).decode())' $f)"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: android-screenshots, path: work/android }
