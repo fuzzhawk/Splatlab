@@ -1,17 +1,20 @@
 // Mechanical auto-rig: split a solid into rigid parts at its narrow necks and put a motion joint on each contact.
 import { add, cross, dist, dot, len, norm, pca, scale, sub } from '../core/math.js';
-import { centreOf, nearestSolid, toCentre } from './voxel.js';
+import { centreOf, nearestSolid } from './voxel.js';
 
 /** Flood the depth field from its peaks (or from user pointers). Returns { label, parts }. */
 export function segment(V, { seeds = null, sensitivity = 0.5 } = {}) {
   const { solid, depth, st, dims: [nx, ny] } = V, n = solid.length, label = new Int32Array(n).fill(-1), order = []; for (let q = 0; q < n; q++) if (solid[q]) order.push(q);
   const nb = []; for (let z = -1; z <= 1; z++) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (x || y || z) nb.push(x + y * st[1] + z * st[2]);
-  if (seeds?.length) { // priority flood: deep voxels first, so borders settle in the necks between pointers
-    const B = Array.from({ length: 512 }, () => []), key = (q) => Math.min(511, Math.floor(depth[q] * 8)); seeds.forEach((p, i) => { const q = nearestSolid(V, toCentre(V, p)); label[q] = i; B[key(q)].push(q); });
-    for (let l = 511; l >= 0;) { const b = B[l]; if (!b.length) { l--; continue; } const q = b.shift(); for (const o of nb) { const r = q + o; if (solid[r] && label[r] < 0) { label[r] = label[q]; B[Math.min(l, key(r))].push(r); } } }
+  order.sort((a, b) => depth[b] - depth[a]);
+  if (seeds?.length) { // natural basins first, then join them across the widest necks, never joining two tapped parts
+    let nBasin = 0; const saddles = [], seen = new Set(); for (const q of order) { const vote = new Map(); for (const o of nb) { const r = q + o; if (label[r] >= 0) vote.set(label[r], (vote.get(label[r]) || 0) + depth[r] ** 2); } if (!vote.size) { label[q] = nBasin++; continue; } const L = [...vote].sort((x, y) => y[1] - x[1]).map((x) => x[0]); label[q] = L[0]; for (let i = 1; i < L.length; i++) { const k = Math.min(L[0], L[i]) * 1e6 + Math.max(L[0], L[i]); if (!seen.has(k)) { seen.add(k); saddles.push([L[0], L[i]]); } } }
+    const par = Array.from({ length: nBasin }, (_, i) => i), own = Array.from({ length: nBasin }, () => []), find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }; seeds.forEach((p, i) => own[label[nearestSolid(V, p)]].push(i));
+    for (const [x, y] of saddles) { const a = find(x), b = find(y); if (a !== b && !(own[a].length && own[b].length)) { const [k, d] = own[b].length ? [b, a] : [a, b]; par[d] = k; } }
+    for (const q of order) { const o = own[find(label[q])]; if (o.length < 2) label[q] = o.length ? o[0] : 0; else { const c = centreOf(V, q); label[q] = o.reduce((m, i) => (dist(seeds[i], c) < dist(seeds[m], c) ? i : m), o[0]); } } // several taps on one lump: cut half way between them
     return { label, count: seeds.length };
   }
-  order.sort((a, b) => depth[b] - depth[a]); const peak = [], par = [], size = []; const find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  const peak = [], par = [], size = []; const find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
   const ratio = 0.35 + 0.5 * sensitivity; // a neck narrower than ratio * the smaller part's radius separates parts
   for (const q of order) {
     const L = new Set(), vote = new Map(); for (const o of nb) { const r = q + o; if (label[r] >= 0) { const k = find(label[r]); L.add(k); vote.set(k, (vote.get(k) || 0) + depth[r] ** 2); } }
@@ -50,7 +53,7 @@ export function autoMechanical(V, opts = {}) {
   if (id.size < count) { notes.push(`${count - id.size} loose piece(s) were joined to the base.`); }
   if (count === 1) notes.push('Only one solid part was found. Raise part sensitivity, or tap one pointer on each moving part.');
   const lab = new Int32Array(label.length).fill(-1); for (let q = 0; q < label.length; q++) if (label[q] >= 0) lab[q] = id.get(label[q]) ?? 0;
-  return { rig: { type: 'mechanical', joints: J }, label: lab, notes };
+  return { rig: { type: 'mechanical', height: H, joints: J }, label: lab, notes };
 }
 
 /** Rigid binding: one bone per triangle. Vertices on part borders are duplicated so parts separate cleanly. */

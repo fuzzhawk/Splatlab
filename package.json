@@ -11,7 +11,7 @@
     "test": "node --test test/*.test.js",
     "test:gpu": "node test/gpu/gradcheck.mjs",
     "splatlab": "node tools/splatlab.mjs",
-    "test:app": "node test/app/e2e.mjs human && node test/app/e2e.mjs dog && node test/app/e2e.mjs crane"
+    "test:app": "node test/app/e2e.mjs human && node test/app/e2e.mjs dog && node test/app/e2e.mjs crane && node test/app/tools.mjs && node test/app/github.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^6.0.0",

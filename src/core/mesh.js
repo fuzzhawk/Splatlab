@@ -36,9 +36,10 @@ export function fuse(s, cams, { res = 160, depthSize = 360, maxViews = 72, smoot
   let V;
   if (cams?.length >= 8) { const st = Math.max(1, cams.length / maxViews); V = []; for (let i = 0; i < cams.length && V.length < maxViews; i += st) { const k = cams[Math.floor(i)], q = depthSize / Math.max(k.w, k.h); V.push({ R: k.R, t: k.t, f: k.f * q, w: Math.round(k.w * q), h: Math.round(k.h * q) }); } }
   else V = orbitCameras(c, rad, 64, { size: depthSize });
-  const g = makeGrid(lo, hi, res), cov = covariances(s), views = [];
-  V.forEach((cam, i) => { const v = renderSplats(s, cam, { cov }); integrate(g, cam, v); views.push({ cam, ...v }); onProgress('Fusing surface', (i + 1) / V.length); });
-  finishGrid(g, { smooth });
+  // Band, vote weight and bias were chosen on a real scan: least missing silhouette for least added.
+  const g = makeGrid(lo, hi, res), io = { trunc: Math.max(3, res / 40), free: 0.2 }, cov = covariances(s), views = [];
+  V.forEach((cam, i) => { const v = renderSplats(s, cam, { cov }); integrate(g, cam, v, io); views.push({ cam, ...v }); onProgress('Fusing surface', (i + 1) / V.length); });
+  finishGrid(g, { smooth, bias: 0.1 });
   return { grid: g, views, lo, hi };
 }
 
@@ -52,13 +53,22 @@ export async function unwrap(pos, idx, { faces = 15000, texSize = 2048, xatlasOp
   const nrm0 = vertexNormals(p, idx);
   onProgress('Unwrapping UVs', 0);
   if (!XA) { const { default: create } = await import('xatlas-wasm'); XA = await create(xatlasOptions); }
-  const at = XA.createAtlas(), err = at.addMesh({ positions: p, normals: nrm0, indices: idx }); if (err) throw new Error('Unwrap failed: ' + XA.addMeshErrorString(err));
+  // Charting cost grows much faster than triangle count, so chart spatial chunks and pack them together.
+  const at = XA.createAtlas(), chunks = splitMesh(p, idx, 4000); for (const c of chunks) { const take = (q) => { const o = new Float32Array(c.ids.length * 3); c.ids.forEach((v, i) => { o[3 * i] = q[3 * v]; o[3 * i + 1] = q[3 * v + 1]; o[3 * i + 2] = q[3 * v + 2]; }); return o; }, err = at.addMesh({ positions: take(p), normals: take(nrm0), indices: c.idx }); if (err) throw new Error('Unwrap failed: ' + XA.addMeshErrorString(err)); }
   at.generate({ maxCost: 4, maxIterations: 2 }, { resolution: texSize, padding: Math.max(2, texSize >> 9), bilinear: true, blockAlign: true, bruteForce: false });
-  const m = at.getMesh(0), W = at.width, H = at.height, S = Math.max(W, H), nv = m.vertices.length, o = { pos: new Float32Array(nv * 3), nrm: new Float32Array(nv * 3), uv: new Float32Array(nv * 2), idx: Uint32Array.from(m.indices), src: new Uint32Array(nv) };
-  for (let i = 0; i < nv; i++) { const v = m.vertices[i], q = v.xref; o.src[i] = q; o.pos.set(p.subarray(3 * q, 3 * q + 3), 3 * i); o.nrm.set(nrm0.subarray(3 * q, 3 * q + 3), 3 * i); o.uv[2 * i] = v.uv[0] / S; o.uv[2 * i + 1] = v.uv[1] / S; }
+  const ms = chunks.map((_, i) => at.getMesh(i)), S = Math.max(at.width, at.height), nv = ms.reduce((n, m) => n + m.vertices.length, 0), o = { pos: new Float32Array(nv * 3), nrm: new Float32Array(nv * 3), uv: new Float32Array(nv * 2), idx: new Uint32Array(ms.reduce((n, m) => n + m.indices.length, 0)), src: new Uint32Array(nv) }; let i = 0, e = 0;
+  ms.forEach((m, k) => { for (let t = 0; t < m.indices.length; t++) o.idx[e++] = m.indices[t] + i; for (const v of m.vertices) { const q = chunks[k].ids[v.xref]; o.src[i] = q; o.pos.set(p.subarray(3 * q, 3 * q + 3), 3 * i); o.nrm.set(nrm0.subarray(3 * q, 3 * q + 3), 3 * i); o.uv[2 * i] = v.uv[0] / S; o.uv[2 * i + 1] = v.uv[1] / S; i++; } });
   at.destroy();
   makeTangents(o);
   return o;
+}
+/** Cut a mesh into compact pieces of at most n triangles. ids = original vertex numbers. */
+function splitMesh(pos, idx, n) {
+  const nt = idx.length / 3, c = new Float32Array(nt * 3); for (let t = 0; t < nt; t++) for (let a = 0; a < 3; a++) c[3 * t + a] = pos[3 * idx[3 * t] + a] + pos[3 * idx[3 * t + 1] + a] + pos[3 * idx[3 * t + 2] + a];
+  const out = [], go = (ts) => {
+    if (ts.length > n) { let ax = 0, w = -1; for (let a = 0; a < 3; a++) { let l = Infinity, h = -Infinity; for (const t of ts) { const v = c[3 * t + a]; if (v < l) l = v; if (v > h) h = v; } if (h - l > w) { w = h - l; ax = a; } } ts.sort((x, y) => c[3 * x + ax] - c[3 * y + ax]); const m = ts.length >> 1; go(ts.slice(0, m)); go(ts.slice(m)); return; }
+    const at = new Map(), ids = [], tri = new Uint32Array(ts.length * 3); ts.forEach((t, k) => { for (let a = 0; a < 3; a++) { const v = idx[3 * t + a]; let q = at.get(v); if (q === undefined) { q = ids.length; at.set(v, q); ids.push(v); } tri[3 * k + a] = q; } }); out.push({ ids, idx: tri });
+  }; go(Uint32Array.from({ length: nt }, (_, t) => t)); return out;
 }
 /** Per-vertex tangents in glTF convention (xyz + handedness), averaged from triangle UV gradients. */
 export function makeTangents(o) {

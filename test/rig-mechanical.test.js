@@ -8,3 +8,8 @@ test('mechanical: crane splits into base, turret and boom with sensible axes', (
   const b = rigidBind(m, V, r.label); for (let i = 0; i < b.weights.w.length; i += 4) { assert.equal(b.weights.w[i], 1); if (b.mesh.pos[3 * i / 4] > 0.5) assert.equal(b.weights.j[i], 2); }
   const s = autoMechanical(V, { seeds: [[0, 0.1, 0.3], [0, 0.73, 0], [0.9, 0.89, 0]] }); assert.equal(s.rig.joints.length, 3); assert.ok(dist(s.rig.joints[2].pos, J[2].pos) < 0.12);
 });
+test('mechanical: part pointers work wherever on the part they are tapped', () => {
+  const m = meshOf(crane, [-0.5, -0.05, -0.4], [1.05, 1, 0.4], 80), V = voxelise(m.pos, m.idx, 96), taps = [[[0.38, 0.03, 0.3], [-0.36, 0.18, -0.3], [0.38, 0.19, -0.3]], [[0.18, 0.36, 0.18], [-0.18, 0.75, -0.18], [0, 0.55, 0.19]], [[0.98, 0.8, 0.06], [0.4, 0.66, -0.06], [0.7, 0.8, 0]]];
+  for (const a of taps[0]) for (const b of taps[1]) for (const c of taps[2]) { const r = autoMechanical(V, { seeds: [a, b, c] }), n = [0, 0, 0]; r.label.forEach((l) => { if (l >= 0) n[l]++; }); const tot = n[0] + n[1] + n[2], w = JSON.stringify([a, b, c, n]); assert.equal(r.rig.joints[0].name, 'Base', w); assert.deepEqual(r.rig.joints.map((j) => j.parent), [-1, 0, 1], w); assert(n[0] / tot > 0.55 && n[1] / tot > 0.18 && n[2] / tot > 0.08, w); }
+  const two = autoMechanical(V, { seeds: [[0, 0.1, 0], [0.45, 0.74, 0], [0.95, 0.74, 0]] }); assert.equal(two.rig.joints.length, 3);
+});

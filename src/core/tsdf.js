@@ -5,24 +5,24 @@ export function makeGrid(lo, hi, res) {
   const n = dims[0] * dims[1] * dims[2];
   return { dims, o, cell, d: new Float32Array(n), w: new Float32Array(n) };
 }
-/** Fuse one depth render { w, h, depth, trans } taken from cam. */
-export function integrate(g, cam, view, { trunc = 3 } = {}) {
+/** Fuse one depth render { w, h, depth, trans } taken from cam. free = weight of empty-space votes from half-transparent pixels, which would otherwise punch holes in thin walls. */
+export function integrate(g, cam, view, { trunc = 3, free = 1 } = {}) {
   const [nx, ny, nz] = g.dims, { R, t, f } = cam, { w, h, depth, trans } = view, tr = trunc * g.cell, c = g.cell;
   for (let k = 0; k < nz; k++) { const Z = g.o[2] + (k + 0.5) * c; for (let j = 0; j < ny; j++) {
     const Y = g.o[1] + (j + 0.5) * c, X0 = g.o[0] + 0.5 * c;
     let x = R[0] * X0 + R[1] * Y + R[2] * Z + t[0], y = R[3] * X0 + R[4] * Y + R[5] * Z + t[1], z = R[6] * X0 + R[7] * Y + R[8] * Z + t[2], q = (k * ny + j) * nx;
     for (let i = 0; i < nx; i++, q++, x += R[0] * c, y += R[3] * c, z += R[6] * c) {
       if (z < 0.02) continue; const u = (f * x / z + w / 2) | 0, v = (f * y / z + h / 2) | 0; if (u < 1 || v < 1 || u >= w - 1 || v >= h - 1) continue;
-      const p = v * w + u, dp = depth[p]; let s;
-      if (dp <= 0 || trans[p] > 0.5) s = 1; else { s = (dp - z) / tr; if (s < -1) continue; if (s > 1) s = 1; }
-      const wo = g.w[q], wn = wo + 1; g.d[q] = (g.d[q] * wo + s) / wn; g.w[q] = wn;
+      const p = v * w + u, dp = depth[p]; let s, a = 1;
+      if (dp <= 0 || trans[p] > 0.5) { s = 1; a = free + (1 - free) * Math.max(0, trans[p] * 2 - 1); } else { s = (dp - z) / tr; if (s < -1) continue; if (s > 1) s = 1; }
+      const wo = g.w[q], wn = wo + a; if (wn <= 0) continue; g.d[q] = (g.d[q] * wo + s * a) / wn; g.w[q] = wn;
     }
   } }
 }
 /** Seal unseen space as solid, close the border, keep the large solids only. */
-export function finishGrid(g, { minPart = 0.02, smooth = 1 } = {}) {
+export function finishGrid(g, { minPart = 0.02, smooth = 1, bias = 0 } = {}) {
   const [nx, ny, nz] = g.dims, n = nx * ny * nz, sx = 1, sy = nx, sz = nx * ny;
-  for (let q = 0; q < n; q++) if (g.w[q] === 0) g.d[q] = -1;
+  for (let q = 0; q < n; q++) g.d[q] = g.w[q] === 0 ? -1 : g.d[q] - bias;
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (i < 2 || j < 2 || k < 2 || i >= nx - 2 || j >= ny - 2 || k >= nz - 2) g.d[(k * ny + j) * nx + i] = 1;
   for (let it = 0; it < smooth; it++) { const o = g.d.slice(); for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { const q = (k * ny + j) * nx + i; if (Math.abs(o[q]) >= 1 && o[q - 1] === o[q] && o[q + 1] === o[q]) continue; g.d[q] = 0.4 * o[q] + 0.1 * (o[q - sx] + o[q + sx] + o[q - sy] + o[q + sy] + o[q - sz] + o[q + sz]); } }
   const label = (inside) => { // 6-connected components

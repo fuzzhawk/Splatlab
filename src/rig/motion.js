@@ -1,13 +1,15 @@
 // Animation: world-space deltas -> local keys, BVH parsing, humanoid retargeting and built-in test moves.
 import { add, norm, qaxis, qbetween, qinv, qmul, qnorm, qrot, scale, sub, len } from '../core/math.js';
-import { restRotations, tailOf } from './skeleton.js';
+import { localTransforms, restRotations, tailOf } from './skeleton.js';
 const ID = [0, 0, 0, 1];
 /** worldDelta(frame) -> { D: quat per joint (relative to rest, world space), move?: root offset, slide? } */
 export function makeClip(rig, name, fps, frames, worldDelta) {
-  const n = rig.joints.length, W = restRotations(rig), rot = new Float32Array(frames * n * 4), root = new Float32Array(frames * 3); let prev = null;
-  for (let f = 0; f < frames; f++) { const { D, move = [0, 0, 0] } = worldDelta(f / fps, f), w = D.map((d, i) => qmul(d, W[i])); root.set(add(rig.joints[0].pos, move), 3 * f); rig.joints.forEach((j, i) => { let q = qnorm(j.parent < 0 ? w[i] : qmul(qinv(w[j.parent]), w[i])); if (prev) { const p = prev.subarray(4 * i, 4 * i + 4); if (p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0) q = q.map((v) => -v); } rot.set(q, (f * n + i) * 4); }); prev = rot.subarray(f * n * 4, (f + 1) * n * 4); }
-  return { name, fps, frames, rot, root };
+  const n = rig.joints.length, W = restRotations(rig), rot = new Float32Array(frames * n * 4), root = new Float32Array(frames * 3), slide = {}; let prev = null;
+  for (let f = 0; f < frames; f++) { const { D, move = [0, 0, 0], slide: sl = {} } = worldDelta(f / fps, f), w = D.map((d, i) => qmul(d, W[i])); root.set(add(rig.joints[0].pos, move), 3 * f); for (const i in sl) (slide[i] ||= new Float32Array(frames * 3)).set(sl[i], 3 * f); rig.joints.forEach((j, i) => { let q = qnorm(j.parent < 0 ? w[i] : qmul(qinv(w[j.parent]), w[i])); if (prev) { const p = prev.subarray(4 * i, 4 * i + 4); if (p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0) q = q.map((v) => -v); } rot.set(q, (f * n + i) * 4); }); prev = rot.subarray(f * n * 4, (f + 1) * n * 4); }
+  return { name, fps, frames, rot, root, slide };
 }
+/** Local translation track of a sliding joint, in its parent's rest frame (what GLB and FBX store). */
+export function slideTrack(rig, clip, i) { const L = localTransforms(rig)[i].t, p = rig.joints[i].parent, q = p < 0 ? ID : qinv(restRotations(rig)[p]), o = new Float32Array(clip.frames * 3); for (let f = 0; f < clip.frames; f++) o.set(add(L, qrot(q, clip.slide[i].subarray(3 * f, 3 * f + 3))), 3 * f); return o; }
 /** Compose per-joint local world-axis rotations down the hierarchy. */
 export const cascade = (rig, local) => { const D = []; rig.joints.forEach((j, i) => { const l = local[j.name] || local[i] || ID; D.push(j.parent < 0 ? l : qmul(D[j.parent], l)); }); return D; };
 
@@ -21,7 +23,7 @@ export function testClips(rig) {
   } else if (rig.type === 'puppet') {
     const depth = rig.joints.map((j) => { let d = 0, p = j.parent; while (p >= 0) { d++; p = rig.joints[p].parent; } return d; });
     out.push(makeClip(rig, 'Wiggle', fps, 61, (t) => ({ D: cascade(rig, rig.joints.map((j, i) => { if (j.parent < 0) return ID; const d = norm(sub(tailOf(rig, i), j.pos)), ax = Math.abs(d[1]) > 0.8 ? X : Y, ph = /^Leg/.test(j.name) ? (/\.L/.test(j.name) !== /Back/.test(j.name) ? 0 : Math.PI) : 0; return qaxis(ax, 0.28 * s(t * Math.PI + ph - depth[i] * 0.7) * (depth[i] ? 1 : 0)); })) })));
-  } else out.push(makeClip(rig, 'Joint sweep', fps, 91, (t) => ({ D: cascade(rig, rig.joints.map((j) => (j.motion && ['hinge', 'spin', 'ball'].includes(j.motion.type) ? qaxis(j.motion.axis, (s(t * Math.PI * 2 / 3) > 0 ? j.motion.max : -j.motion.min) * Math.PI / 180 * s(t * Math.PI * 2 / 3) * 0.8) : ID))) })));
+  } else { const y = rig.joints.flatMap((j, i) => [j.pos[1], tailOf(rig, i)[1]]), H = rig.height || Math.max(...y) - Math.min(...y), w = (j, t) => { const a = s(t * Math.PI * 2 / 3); return (a > 0 ? j.motion.max : -j.motion.min) * a * 0.8; }; out.push(makeClip(rig, 'Joint sweep', fps, 91, (t) => ({ slide: Object.fromEntries(rig.joints.flatMap((j, i) => (j.motion?.type === 'slide' ? [[i, scale(j.motion.axis, w(j, t) * H / 100)]] : []))), D: cascade(rig, rig.joints.map((j) => (j.motion && ['hinge', 'spin', 'ball'].includes(j.motion.type) ? qaxis(j.motion.axis, (s(t * Math.PI * 2 / 3) > 0 ? j.motion.max : -j.motion.min) * Math.PI / 180 * s(t * Math.PI * 2 / 3) * 0.8) : ID))) }))); }
   return out;
 }
 
@@ -47,5 +49,5 @@ export function retarget(rig, src, { name = 'Mocap', maxFrames = 3000, step = 1 
   return makeClip(rig, name, src.fps / st, frames, (_, i) => { const w = src.world(i * st), D = []; rig.joints.forEach((j, k) => { const q = M[j.name]; if (q === undefined || !Q[k]) { D.push(j.parent < 0 ? ID : D[j.parent]); return; } const delta = qmul(turn, qmul(qmul(w.R[q], qinv(rest0[q])), ti)); D.push(qmul(delta, Q[k])); }); const mv = qrot(turn, sub(w.root, first)); return { D, move: [mv[0] * sc, (w.root[1] - base) * sc, mv[2] * sc] }; });
 }
 /** Joint rotations relative to rest at a clip frame (for CPU skinning and tests). */
-export function sampleClip(rig, clip, f) { const n = rig.joints.length, W = restRotations(rig), w = [], D = []; rig.joints.forEach((j, i) => { const q = clip.rot.subarray((f * n + i) * 4, (f * n + i) * 4 + 4); w.push(j.parent < 0 ? [...q] : qmul(w[j.parent], q)); D.push(qnorm(qmul(w[i], qinv(W[i])))); }); return { D, move: sub([...clip.root.subarray(3 * f, 3 * f + 3)], rig.joints[0].pos) }; }
+export function sampleClip(rig, clip, f) { const n = rig.joints.length, W = restRotations(rig), w = [], D = []; rig.joints.forEach((j, i) => { const q = clip.rot.subarray((f * n + i) * 4, (f * n + i) * 4 + 4); w.push(j.parent < 0 ? [...q] : qmul(w[j.parent], q)); D.push(qnorm(qmul(w[i], qinv(W[i])))); }); return { D, move: sub([...clip.root.subarray(3 * f, 3 * f + 3)], rig.joints[0].pos), slide: Object.fromEntries(Object.entries(clip.slide || {}).map(([i, v]) => [i, [...v.subarray(3 * f, 3 * f + 3)]])) }; }
 export { scale };

@@ -4,7 +4,7 @@ out, fails = sys.argv[-1], 0
 def check(ok, msg):
     global fails
     print(('  ok   ' if ok else '  FAIL ') + msg); fails += (not ok)
-for name in ('human', 'crane'):
+for name in ('human', 'crane', 'lift'):
     ref = json.load(open(f'{out}/{name}.json'))
     for ext in ('glb', 'fbx'):
         print(name, ext); bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.render.fps = ref['fps']

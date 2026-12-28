@@ -45,4 +45,4 @@ dialog{border:0;border-radius:16px;padding:18px;background:var(--bg);color:var(-
 @media(min-width:820px),(orientation:landscape) and (max-height:520px){body{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) minmax(300px,360px)}#top{grid-area:1/1/2/3}#view,#over{grid-area:2/1/4/2}#tray{grid-area:2/2;max-height:none;border-top:0;border-left:1px solid var(--line)}#stages{grid-area:3/2;border-left:1px solid var(--line)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
-details{border-top:1px solid var(--line);padding-top:4px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}details[open]{display:grid;gap:11px}details[open]>summary{margin-bottom:-6px}
+details{border-top:1px solid var(--line);padding-top:4px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}details>*+*{margin-top:11px}details>summary+*{margin-top:0}.seg button{white-space:nowrap}.row>.grow{min-width:210px}
